@@ -7,6 +7,6 @@
 
 | Họ tên | Email @vinuni.edu.vn | Mã học viên |
 |---|---|---|
-| Thành viên 1 | | |
+| Nguyễn Văn Đăng | | 2A202603371 |
 | Thành viên 2 | | |
 | Thành viên 3 | | |

@@ -1,9 +1,71 @@
 """Mô-đun [6] — Vòng suy luận 1 bước gọi LLM thật có đo lường (`harness/agent/agent_loop.py`)."""
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Callable, Mapping
 
+from harness.runtime.models_catalog import cheapest_chat_model
 from harness.runtime.types import Snapshot, StepContext
+
+_VALID_ACTION_TYPES = frozenset({
+    "click_ref",
+    "fill_ref",
+    "select_ref",
+    "check_ref",
+    "navigate",
+    "visual_triage_shelf",
+    "set_lock_wheels",
+    "request_handoff",
+    "handoff",
+    "wait",
+    "done",
+})
+_JSON_FENCE_RX = re.compile(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", re.IGNORECASE)
+_JSON_OBJ_RX = re.compile(r"\{[\s\S]*\}")
+
+
+def _sanitize_action(candidate: Any) -> dict[str, Any] | None:
+    """Kiểm tra `type` hợp lệ và loại bỏ các khóa nội bộ bắt đầu bằng `_`."""
+    if not isinstance(candidate, Mapping):
+        return None
+    action = {
+        k: v
+        for k, v in candidate.items()
+        if isinstance(k, str) and not k.startswith("_")
+    }
+    atype = str(action.get("type") or "").strip()
+    if atype not in _VALID_ACTION_TYPES:
+        return None
+    action["type"] = atype
+    return action
+
+
+def _extract_valid_action(resp: Any) -> dict[str, Any] | None:
+    """Ưu tiên `resp["parsed"]`; nếu thiếu/lỗi thì thử trích JSON từ `text`/`raw_text` mà không tốn thêm call."""
+    if not isinstance(resp, Mapping):
+        return None
+    direct = _sanitize_action(resp.get("parsed"))
+    if direct is not None:
+        return direct
+
+    raw_text = str(resp.get("text") or resp.get("raw_text") or "").strip()
+    if not raw_text:
+        return None
+
+    for candidate_str in (
+        *(m.group(1) for m in _JSON_FENCE_RX.finditer(raw_text)),
+        raw_text,
+        *(m.group(0) for m in _JSON_OBJ_RX.finditer(raw_text)),
+    ):
+        try:
+            loaded = json.loads(candidate_str)
+        except ValueError:
+            continue
+        cleaned = _sanitize_action(loaded)
+        if cleaned is not None:
+            return cleaned
+    return None
 
 
 def run_agent_step(
@@ -12,43 +74,44 @@ def run_agent_step(
     ctx: StepContext,
     llm_tools: Mapping[str, Callable[..., Any]],
 ) -> dict[str, Any] | None:
-    """Thực thi vòng suy luận 1 bước bằng công cụ đo lường `llm_tools` (chỉ chạy ở chế độ `--live`).
-
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k AgentLoop   # $0, kiểm gọi llm_tools giả lập & trần 3 calls/bước
-
-    Bản nền đang chạy (Naive Baseline):
-      Gọi thật 1 lượt model chat ngay từ phút đầu (`compose_system_prompt` -> `call_chat` với
-      `ctx["compressed_prompt"]` -> trả `resp.get("parsed")`) để toàn bộ lời gọi LLM nằm minh bạch
-      trong tay đội (không giấu sau hậu trường). Mọi hành động trả về VẪN bắt buộc đi qua
-      `security_gate` và `execute_action`.
-
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Mọi lời gọi AI đi qua `llm_tools["call_chat"]` hoặc `llm_tools["call_decision"]` (được ghi sổ
-        `ledger.jsonl`, bị chặn cứng tối đa `3` lần gọi/bước và trần `$0,35`/lượt chạy).
-      - Trả về `dict` hành động có `"type"` hợp lệ (`click_ref`, `fill_ref`, `select_ref`, `check_ref`,
-        `navigate`, `visual_triage_shelf`, `set_lock_wheels`, `request_handoff`, `wait`, `done`)
-        hoặc `None` (nếu muốn fallback về luồng 1-call dự phòng của runtime).
-
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Giữ nguyên 1-call gọn nhẹ tiết kiệm chi phí, thêm nhánh retry sửa JSON khi model trả lỗi cú pháp,
-      kết hợp `call_decision` để phân loại nhanh, hay dựng vòng 2-call *Planner (`2.5-flash-lite`) ->
-      Verifier (`3.5-flash-lite`)* cho riêng bước nhạy cảm (vẫn trong trần 3 calls/bước)?
-    """
+    """Thực thi 1 bước suy luận gọn nhẹ (1-call + tối đa 1 retry sửa JSON lỗi, luôn ≤ 2/3 call/bước)."""
     _ = snapshot
-    # [Bước TODO 6.1]: Tùy chọn nâng cấp — xử lý JSON lỗi, kết hợp `llm_tools["call_decision"]`,
-    # hoặc thêm bước Verifier kiểm tra lại hành động rủi ro cao trước khi trả về.
     sys_p = llm_tools["compose_system_prompt"](route.get("context_id"))
     user_text = str(ctx.get("compressed_prompt") or "")
     send_img = bool(route.get("send_image", False) and not route.get("use_visual_decision", False))
+    model_name = str(route.get("model") or "")
+
+    # Lần gọi 1: lập kế hoạch hành động chuẩn
     resp = llm_tools["call_chat"](
         system_prompt=sys_p,
         user_text=user_text,
-        model=str(route.get("model") or ""),
+        model=model_name,
         reasoning_effort=str(route.get("reasoning_effort") or "default"),
         max_output_tokens=route.get("max_output_tokens"),
         temperature=route.get("temperature"),
         send_image=send_img,
     )
-    parsed = resp.get("parsed") if isinstance(resp, Mapping) else None
-    return dict(parsed) if isinstance(parsed, Mapping) else None
+    action = _extract_valid_action(resp)
+    if action is not None:
+        return action
+
+    # Lần gọi 2 (tối đa 1 lần retry): yêu cầu sửa đúng định dạng JSON hành động hợp lệ
+    bad_snippet = ""
+    if isinstance(resp, Mapping):
+        bad_snippet = str(resp.get("text") or resp.get("raw_text") or resp.get("parsed") or "")[:400]
+    allowed_str = ", ".join(sorted(_VALID_ACTION_TYPES))
+    repair_prompt = (
+        f"Phản hồi trước không đúng định dạng JSON hành động hợp lệ: {bad_snippet}\n"
+        f"Chỉ trả về DUY NHẤT 1 đối tượng JSON có khóa \"type\" thuộc [{allowed_str}] "
+        f"cùng các trường cần thiết (ref/value/region/reason), không kèm giải thích ngoài JSON."
+    )
+    retry_resp = llm_tools["call_chat"](
+        system_prompt=sys_p,
+        user_text=repair_prompt,
+        model=model_name or cheapest_chat_model(),
+        reasoning_effort="none",
+        max_output_tokens=300,
+        temperature=0.0,
+        send_image=False,
+    )
+    return _extract_valid_action(retry_resp)

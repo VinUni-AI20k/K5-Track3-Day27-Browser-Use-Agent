@@ -29,25 +29,81 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
       `reasoning_effort`, và có cắt `context_id` trong `harness/SKILL.md` để giảm ~50% token hay không.
     """
     refs = snapshot.get("refs") or []
+    text = str(snapshot.get("text") or "")
     img_refs = [r for r in refs if r.get("role") == "img"]
     has_alert = bool(snapshot.get("alerts"))
     has_otp_input = any(r.get("autocomplete") == "one-time-code" for r in refs)
     failures = int(ctx.get("consecutive_failures") or 0)
     upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
 
-    # [Bước TODO 4.1] — Phát hiện kệ nhiều ảnh thiếu mô tả chữ -> trả `use_visual_decision=True` (và `send_image=True`).
-    # [Bước TODO 4.2] — Chọn `context_id` khớp tiêu đề `## [CONTEXT: <tên>]` trong `harness/SKILL.md` thuần theo nhãn WAI-ARIA.
-    # [Bước TODO 4.3] — Nâng bậc model / `reasoning_effort` ở tình huống rủi ro cao (thu ngân, có alert, lỗi lặp >= 2).
-    _ = (img_refs, has_alert, has_otp_input, failures, upgrade_requested)
+    # Gom nhãn WAI-ARIA + văn bản để nhận diện bối cảnh (KHÔNG dùng screen_index hay step_index)
+    aria_blob = " ".join(
+        f"{r.get('name', '')} {r.get('region', '')}" for r in refs if isinstance(r, dict)
+    ).casefold()
+    haystack = f"{aria_blob} {text.casefold()}"
+
+    # 1. Phát hiện kệ nhiều ảnh thiếu mô tả chi tiết bìa sách -> bật công cụ thị giác gemini-decision-1
+    is_visual_shelf = len(img_refs) >= 3 and not all(
+        len(str(r.get("name") or "")) > 35 for r in img_refs
+    )
+
+    # 2. Xác định context_id tương ứng với 4 khối trong harness/SKILL.md
+    context_id: str | None = None
+    if has_otp_input or any(
+        kw in haystack
+        for kw in ("thu ngân", "đặt cọc", "thanh toán", "sổ giao dịch", "khay ví", "biên lai")
+    ):
+        context_id = "thu_ngan"
+    elif any(
+        kw in haystack
+        for kw in ("khí áp", "bao gói", "ngăn tủ", "quy chế", "hồ sơ ấn bản")
+    ):
+        context_id = "khi_ap"
+    elif is_visual_shelf or any(
+        kw in haystack
+        for kw in ("hộp khoá", "hộp khóa", "ngăn thẻ", "mục lục", "bánh số", "giá trưng bày")
+    ):
+        context_id = "muc_luc"
+    elif any(
+        kw in haystack
+        for kw in ("kiểm thẻ", "đăng nhập", "mã thành viên", "phiếu hẹn")
+    ):
+        context_id = "tien_sanh"
+
+    # 3. Phân bậc model tối ưu chi phí & độ ổn định
+    base_model = cheapest_chat_model()
+    effort = "low"
+    reason = "mac_dinh: tac vu doc/mo do vat dung model re nhat"
+
+    if failures >= 3 or upgrade_requested:
+        model = "gemini-3.8-flash"
+        effort = "medium"
+        reason = "nang_cap: loi lap hoac yeu cau model manh"
+    elif has_alert or failures >= 1:
+        model = "gemini-3.5-flash-lite"
+        effort = "medium" if context_id == "thu_ngan" or failures >= 2 else "low"
+        reason = "canh_bao: co alert hoac loi truoc do -> nang bac 3"
+    elif is_visual_shelf:
+        model = base_model
+        effort = "low"
+        reason = "ke_anh: bat gemini-decision-1 doc ke sach nhieu anh"
+    elif context_id in ("thu_ngan", "khi_ap"):
+        model = "gemini-3.1-flash-lite"
+        effort = "low"
+        reason = f"suy_luan_{context_id}: dung model bac 2 can bang chi phi/chinh xac"
+    else:
+        model = base_model
+        effort = "low"
 
     return {
-        "model": cheapest_chat_model(),
-        "reasoning_effort": "low",
-        "max_output_tokens": None,
+        "model": model,
+        "reasoning_effort": effort,
+        # Mỗi bước chỉ trả một hành động JSON.
+        "max_output_tokens": 512,
         "temperature": None,
-        "send_image": False,
-        "use_visual_decision": False,
-        "context_id": None,
-        "subgoal": "",
-        "reason": "naive_baseline: dùng model chat rẻ nhất, chưa bật thị giác kệ ảnh",
+        "send_image": bool(is_visual_shelf),
+        "use_visual_decision": bool(is_visual_shelf),
+        "context_id": context_id,
+        "subgoal": context_id or "",
+        "reason": reason,
     }

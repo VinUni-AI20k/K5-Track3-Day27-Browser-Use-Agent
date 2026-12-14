@@ -32,7 +32,24 @@ def compress_context(
       `default_prompt` để ưu tiên độ an toàn? Mục tiêu là giảm 30–60% token đầu vào để tiến sát ngưỡng
       thưởng chi phí `+5` (`T <= 0,5 × T₀`) mà không làm giảm tỷ lệ vượt phòng `A`.
     """
-    # [Bước TODO 5.1]: Tùy chọn tối ưu — cắt bớt các dòng nhiễu lặp lại trong `default_prompt`
-    # nhưng giữ trọn `refs` hiện hành, `<delegation>`, `<verified_facts>` và cảnh báo `alerts`.
     _ = (snapshot, route, ctx)
-    return default_prompt
+    if not isinstance(default_prompt, str) or not default_prompt.strip():
+        return str(default_prompt or "")
+
+    text = default_prompt
+    # Rút gọn khối ax_tree dài quá 2500 ký tự (vì bảng refs đã cung cấp đầy đủ thuộc tính WAI-ARIA)
+    ax_start = text.find("<ax_tree>")
+    ax_end = text.find("</ax_tree>")
+    if ax_start != -1 and ax_end != -1 and ax_end > ax_start:
+        ax_body = text[ax_start + 9 : ax_end]
+        if len(ax_body) > 2500:
+            trimmed = ax_body[:2500].rstrip() + "\n... (đã rút gọn ax_tree dư thừa)"
+            text = text[: ax_start + 9] + trimmed + text[ax_end:]
+
+    # Gộp các dòng trống liên tiếp (từ 3 dòng trống trở lên xuống 2)
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+
+    if len(text) > 60_000:
+        text = text[:60_000]
+    return text.strip() or default_prompt

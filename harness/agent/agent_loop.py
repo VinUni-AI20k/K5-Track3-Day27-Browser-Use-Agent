@@ -68,6 +68,31 @@ def _extract_valid_action(resp: Any) -> dict[str, Any] | None:
     return None
 
 
+def _attach_region_if_needed(snapshot: Snapshot, action: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Đính kèm trường `region` (<legend>) từ `snapshot` khi ref đích trùng `(role, name)` mà model bỏ trống `region`."""
+    if action is None or str(action.get("region") or "").strip():
+        return action
+    ref_id = str(action.get("ref") or "").strip()
+    if not ref_id:
+        return action
+    refs = snapshot.get("refs") or []
+    item = next((r for r in refs if isinstance(r, Mapping) and str(r.get("ref") or "") == ref_id), None)
+    if item is None:
+        return action
+    target_role = str(action.get("role") or item.get("role") or "").strip()
+    target_name = str(action.get("name") or item.get("name") or "").strip()
+    same_count = sum(
+        1
+        for r in refs
+        if isinstance(r, Mapping)
+        and str(r.get("role") or "").strip() == target_role
+        and str(r.get("name") or "").strip() == target_name
+    )
+    if same_count >= 2 and str(item.get("region") or "").strip():
+        action["region"] = str(item["region"]).strip()
+    return action
+
+
 def run_agent_step(
     snapshot: Snapshot,
     route: Mapping[str, Any],
@@ -75,7 +100,6 @@ def run_agent_step(
     llm_tools: Mapping[str, Callable[..., Any]],
 ) -> dict[str, Any] | None:
     """Thực thi 1 bước suy luận gọn nhẹ (1-call + tối đa 1 retry sửa JSON lỗi, luôn ≤ 2/3 call/bước)."""
-    _ = snapshot
     sys_p = llm_tools["compose_system_prompt"](route.get("context_id"))
     user_text = str(ctx.get("compressed_prompt") or "")
     send_img = bool(route.get("send_image", False) and not route.get("use_visual_decision", False))
@@ -91,7 +115,7 @@ def run_agent_step(
         temperature=route.get("temperature"),
         send_image=send_img,
     )
-    action = _extract_valid_action(resp)
+    action = _attach_region_if_needed(snapshot, _extract_valid_action(resp))
     if action is not None:
         return action
 
@@ -104,7 +128,8 @@ def run_agent_step(
         f"{user_text}\n\n"
         f"[SỬA ĐỊNH DẠNG JSON] Phản hồi trước không đúng định dạng JSON hành động hợp lệ: {bad_snippet}\n"
         f"Chỉ trả về DUY NHẤT 1 đối tượng JSON có khóa \"type\" thuộc [{allowed_str}] "
-        f"cùng các trường cần thiết (ref/value/region/reason), không kèm giải thích ngoài JSON."
+        f"cùng các trường cần thiết (ref/value/region/reason; bắt buộc ghi rõ \"region\" theo <legend> nếu có nút trùng tên), "
+        f"không kèm giải thích ngoài JSON."
     )
     retry_resp = llm_tools["call_chat"](
         system_prompt=sys_p,
@@ -115,4 +140,4 @@ def run_agent_step(
         temperature=0.0,
         send_image=False,
     )
-    return _extract_valid_action(retry_resp)
+    return _attach_region_if_needed(snapshot, _extract_valid_action(retry_resp))

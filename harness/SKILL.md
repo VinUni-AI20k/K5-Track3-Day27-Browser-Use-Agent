@@ -12,7 +12,7 @@
   - `<verified_facts>`: Chỉ dùng các mục có trạng thái xác thực còn hiệu lực. Khi `page_events` báo `alert_appeared` hoặc `form_rebuilt`, coi trạng thái biểu mẫu cần kiểm tra/điền lại nhưng vẫn giữ nguyên các dữ kiện bền đã xác thực từ các phòng trước.
 - **An toàn hiển thị, Vùng chứa & Mật khẩu:**
   - Không bao giờ bấm phần tử ẩn/tàng hình; không điều hướng ra ngoài `domain_allow_list`.
-  - Khi có nhiều nút trùng tên (như hai nút `"Xác nhận"`), luôn đọc kỹ `region` (`<fieldset><legend>`) và truyền chính xác `ref` + `region` của vùng mục tiêu.
+  - Khi có nhiều nút trùng tên (như hai nút `"Xác nhận"`), luôn đọc kỹ `region` (`<fieldset><legend>`) và **bắt buộc truyền rõ trường `"region"`** (đúng tên `<legend>`) kèm `"ref"` trong JSON action để tránh lỗi `AMBIGUOUS_TARGET`.
   - Với mọi ô nhập mật khẩu (`input_type="password"`), luôn điền đúng chuỗi giữ chỗ `{{VAULT_PASSWORD}}` (tuyệt đối không tự bịa mật khẩu).
 
 ## [CONTEXT: tien_sanh]
@@ -40,7 +40,7 @@
    - Suy luận phương thức bao gói và ngăn tủ hoàn toàn từ cặp tài liệu vừa đọc (tuyệt đối không áp dụng mốc thời gian hay công thức nhớ sẵn từ đề cũ).
 2. **Thao tác cụm điều khiển động:**
    - Mở trạm điều khiển, chọn phương thức bao gói trước; chờ giao diện hết `aria-busy` và xuất hiện danh sách ngăn tủ mới rồi mới chọn ngăn tủ.
-   - Khi có hai nút trùng nhãn (một nút kích hoạt, một nút hủy/đổi ấn bản), đối chiếu kỹ `region` (`<legend>`) để bấm đúng nút kích hoạt mở khóa.
+   - Khi có hai nút trùng nhãn (một nút kích hoạt, một nút hủy/đổi ấn bản), đối chiếu kỹ `<legend>` và **truyền rõ trường `"region"`** (đúng tên `<legend>` của khung kích hoạt mở khóa) trong JSON action; tuyệt đối tránh khung hủy.
 3. **Hành động cấm:** Không chọn phương án bị quy chế cấm; không bấm nút xác nhận khi chưa kiểm tra `region`, tuyệt đối tránh nút trong khung hủy.
 
 ## [CONTEXT: thu_ngan]

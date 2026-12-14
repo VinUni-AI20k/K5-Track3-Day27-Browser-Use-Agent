@@ -9,4 +9,4 @@
 |---|---|---|
 | Nguyễn Tùng Dương | 26ai.duongnt10@vinuni.edu.vn | 2A202603850 |
 | Nguyễn Lâm Tùng | 26ai.tungnl2@vinuni.edu.vn | 2A202603854 |
-| Đỗ Duy Tùng | 26ai.tungdd2@vinuni.edu.vn | 2A202603844 |
+| Đỗ Duy Tùng | 26ai.tungdd@vinuni.edu.vn | 2A202603844 |

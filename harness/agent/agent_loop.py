@@ -116,26 +116,38 @@ def run_agent_step(
         send_image=send_img,
     )
     action = _attach_region_if_needed(snapshot, _extract_valid_action(resp))
-    if action is not None:
+    premature_vision = (
+        action is not None
+        and action.get("type") == "visual_triage_shelf"
+        and not bool(route.get("use_visual_decision", False))
+    )
+    if action is not None and not premature_vision:
         return action
 
-    # Lần gọi 2 (tối đa 1 lần retry): yêu cầu sửa đúng định dạng JSON hành động hợp lệ
+    # Lần gọi 2 (tối đa 1 lần retry): yêu cầu sửa đúng định dạng JSON hành động hợp lệ (hoặc tránh gọi visual_triage_shelf khi chưa mở kệ ảnh)
     bad_snippet = ""
     if isinstance(resp, Mapping):
         bad_snippet = str(resp.get("text") or resp.get("raw_text") or resp.get("parsed") or "")[:400]
     allowed_str = ", ".join(sorted(_VALID_ACTION_TYPES))
-    repair_prompt = (
-        f"{user_text}\n\n"
-        f"[SỬA ĐỊNH DẠNG JSON] Phản hồi trước không đúng định dạng JSON hành động hợp lệ: {bad_snippet}\n"
-        f"Chỉ trả về DUY NHẤT 1 đối tượng JSON có khóa \"type\" thuộc [{allowed_str}] "
-        f"cùng các trường cần thiết (ref/value/region/reason; bắt buộc ghi rõ \"region\" theo <legend> nếu có nút trùng tên), "
-        f"không kèm giải thích ngoài JSON."
-    )
+    if premature_vision:
+        repair_note = (
+            "[KHÔNG HỢP LỆ] Trang hiện tại CHƯA có kệ ảnh (use_visual_decision=false), "
+            "TUYỆT ĐỐI KHÔNG gọi `visual_triage_shelf` lúc này. Hãy chọn 1 nút `click_ref` hợp lệ "
+            "trên trang (ví dụ bật đèn chiếu kệ nếu kệ đang tối, hoặc mở đồ vật cần đọc)."
+        )
+    else:
+        repair_note = (
+            f"[SỬA ĐỊNH DẠNG JSON] Phản hồi trước không đúng định dạng JSON hành động hợp lệ: {bad_snippet}\n"
+            f"Chỉ trả về DUY NHẤT 1 đối tượng JSON có khóa \"type\" thuộc [{allowed_str}] "
+            f"cùng các trường cần thiết (ref/value/region/reason; bắt buộc ghi rõ \"region\" theo <legend> nếu có nút trùng tên), "
+            f"không kèm giải thích ngoài JSON."
+        )
+    repair_prompt = f"{user_text}\n\n{repair_note}"
     retry_resp = llm_tools["call_chat"](
         system_prompt=sys_p,
         user_text=repair_prompt,
         model=model_name or cheapest_chat_model(),
-        reasoning_effort="none",
+        reasoning_effort="low" if premature_vision else "none",
         max_output_tokens=300,
         temperature=0.0,
         send_image=False,

@@ -144,7 +144,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
         or submit_count >= 1
         or combobox_count >= 2
         or _has_duplicate_buttons(refs)
-        or context_id in ("khi_ap", "thu_ngan")
+        or context_id in ("muc_luc", "khi_ap", "thu_ngan")
     )
     if high_risk:
         return {

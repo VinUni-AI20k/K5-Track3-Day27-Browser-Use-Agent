@@ -23,15 +23,15 @@
 
 ## [CONTEXT: muc_luc]
 ### Khu vực kệ ấn bản & ổ khóa xác nhận
-1. **Thu thập manh mối đúng thứ tự:**
-   - Mở đọc Tờ dặn/phiếu mô tả yêu cầu để nắm đặc điểm ấn bản cần tìm.
-   - Mở Ngăn thẻ hoặc ghi chú liên quan để tìm chữ số đầu tiên của mã khóa.
-   - Nếu kệ đang tối hoặc chưa rõ ảnh, bật đèn chiếu kệ trước khi kiểm tra kệ.
+1. **Thu thập manh mối đúng thứ tự (KHÔNG mở lại đồ vật đã đọc trong `<progress_log>`):**
+   - Mở đọc Tờ dặn/phiếu mô tả yêu cầu để nắm đặc điểm ấn bản cần tìm, rồi bấm `"Cất lại: ..."`.
+   - Mở Ngăn thẻ (và kéo ngăn thẻ ra nếu có nút kéo) để đọc chữ số đầu tiên của mã khóa, rồi bấm `"Cất lại: ..."`.
+   - Bấm bật Đèn chiếu kệ (nếu kệ chưa sáng/chưa thấy các ảnh `role="img"`) để làm hiện kệ ảnh ấn bản.
 2. **Công cụ thị giác & Thăng cấp bộ nhớ:**
-   - Khi mở kệ thấy nhiều ảnh (`role="img"`) mà phần chữ không mô tả chi tiết bìa sách, bắt buộc gọi `visual_triage_shelf` (kèm mô tả yêu cầu) để chọn đúng vị trí ấn bản.
-   - Rút ấn bản được chọn để xem mã tem (`LC-...`) và giữ mã đó ở `<unverified_hypotheses>` cho tới khi mở được ổ khóa.
-   - Ghép đủ 3 chữ số (chữ số đầu + 2 chữ số của mã tem) để mở hộp khóa bằng `set_lock_wheels`, sau đó bấm nút mở chốt. Chỉ sau khi trạng thái xác nhận mở khóa thành công, mã tem mới trở thành dữ kiện bền trong `<verified_facts>`.
-3. **Hành động cấm:** Không bấm chọn mù sách trên kệ ảnh khi chưa bật đèn/chưa gọi `visual_triage_shelf`; không đoán mò mã khóa lặp đi lặp lại.
+   - **Chỉ được gọi `visual_triage_shelf`** khi trên trang ĐANG HIỆN các ảnh ấn bản (`use_visual_decision=true`) và chưa có `vision_shelf_result`. Tuyệt đối không gọi `visual_triage_shelf` khi chưa bật đèn/chưa thấy kệ ảnh.
+   - Khi đã có `vision_shelf_result` (`SLOT_k`), bấm ngay nút chọn/rút vật phẩm vị trí đó (không gọi `visual_triage_shelf` lần 2) để đọc mã tem (`LC-xx`), giữ ở `<unverified_hypotheses>` rồi bấm `"Cất lại: ..."`.
+   - Mở Hộp khóa đồng, ghép đủ 3 chữ số (`chữ số đầu + 2 chữ số của mã tem`) và gọi **1 lệnh `{"type": "set_lock_wheels", "code": "<3 chữ số>"}`** (KHÔNG bấm nút tăng từng bánh số thủ công), sau đó bấm nút mở chốt. Chỉ sau khi mở khóa thành công, mã tem mới thành dữ kiện bền trong `<verified_facts>`.
+3. **Hành động cấm:** Không bấm chọn mù sách trên kệ ảnh khi chưa bật đèn/chưa gọi `visual_triage_shelf`; không mở lặp lại Tờ dặn/Ngăn thẻ đã đọc; không đoán mò mã khóa.
 
 ## [CONTEXT: khi_ap]
 ### Khu vực quy chế bảo quản & trạm điều khiển

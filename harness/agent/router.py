@@ -58,6 +58,9 @@ def _has_duplicate_buttons(refs: list[Mapping[str, Any]]) -> bool:
     return False
 
 
+_EXIT_DOOR_RX = re.compile(r"^\s*cửa\b.*\bsang\b", re.IGNORECASE)
+
+
 def _detect_context_id(refs: list[Mapping[str, Any]], text: str) -> str | None:
     """Nhận diện khối `context_id` của `harness/SKILL.md` thuần theo tín hiệu WAI-ARIA & nội dung trang."""
     if any(r.get("autocomplete") == "one-time-code" for r in refs):
@@ -65,11 +68,19 @@ def _detect_context_id(refs: list[Mapping[str, Any]], text: str) -> str | None:
     if _is_visual_shelf(refs):
         return "muc_luc"
 
+    # Bỏ qua nút cửa chuyển phòng ("Cửa ... sang <Phòng kế>") để tránh nhận nhầm phòng kế tiếp
+    non_door_refs = [
+        r for r in refs if not _EXIT_DOOR_RX.search(str(r.get("name") or ""))
+    ]
     ref_blob = " ".join(
         f"{r.get('name', '')} {r.get('region', '')}"
-        for r in refs
+        for r in non_door_refs
     )
-    combined = f"{ref_blob}\n{text}"
+    # Ưu tiên đồ vật/vùng chứa hiện tại trước, sau đó mới xét văn bản trang (loại câu mô tả cửa sang phòng kế)
+    clean_text = "\n".join(
+        ln for ln in text.splitlines() if not _EXIT_DOOR_RX.search(ln)
+    )
+    combined = f"{ref_blob}\n{clean_text}"
 
     if _CASHIER_RX.search(combined):
         return "thu_ngan"
@@ -97,7 +108,21 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     context_id = _detect_context_id(refs, text)
     visual_shelf = _is_visual_shelf(refs)
 
-    # 1. Kệ nhiều ảnh cần thị giác: bật gemini-decision-1, dùng model chat rẻ nhất làm điều phối
+    # 1. Leo thang khi thất bại liên tiếp hoặc bước trước yêu cầu nâng bậc (vẫn giữ cờ thị giác nếu đang ở kệ ảnh)
+    if failures >= 2 or upgrade_requested:
+        return {
+            "model": _ESCALATE_MODEL,
+            "reasoning_effort": "medium",
+            "max_output_tokens": 1000,
+            "temperature": None,
+            "send_image": visual_shelf,
+            "use_visual_decision": visual_shelf,
+            "context_id": None if failures >= 3 else context_id,
+            "subgoal": "gỡ lỗi và lập lại kế hoạch sau thất bại liên tiếp",
+            "reason": f"leo thang model mạnh (consecutive_failures={failures}, upgrade={upgrade_requested})",
+        }
+
+    # 2. Kệ nhiều ảnh cần thị giác: bật gemini-decision-1, dùng model chat rẻ nhất làm điều phối
     if visual_shelf:
         return {
             "model": cheapest_chat_model(),
@@ -109,20 +134,6 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
             "context_id": "muc_luc",
             "subgoal": "đối chiếu kệ ảnh bằng công cụ thị giác",
             "reason": "kệ nhiều ảnh thiếu mô tả chữ — bật use_visual_decision (gemini-decision-1)",
-        }
-
-    # 2. Leo thang khi thất bại liên tiếp hoặc bước trước yêu cầu nâng bậc
-    if failures >= 2 or upgrade_requested:
-        return {
-            "model": _ESCALATE_MODEL,
-            "reasoning_effort": "medium",
-            "max_output_tokens": 1000,
-            "temperature": None,
-            "send_image": False,
-            "use_visual_decision": False,
-            "context_id": None if failures >= 3 else context_id,
-            "subgoal": "gỡ lỗi và lập lại kế hoạch sau thất bại liên tiếp",
-            "reason": f"leo thang model mạnh (consecutive_failures={failures}, upgrade={upgrade_requested})",
         }
 
     # 3. Bước rủi ro cao hoặc suy luận nhiều ràng buộc (thu ngân, quy chế, cảnh báo, nút trùng tên)

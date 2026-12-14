@@ -101,7 +101,8 @@ def run_agent_step(
         bad_snippet = str(resp.get("text") or resp.get("raw_text") or resp.get("parsed") or "")[:400]
     allowed_str = ", ".join(sorted(_VALID_ACTION_TYPES))
     repair_prompt = (
-        f"Phản hồi trước không đúng định dạng JSON hành động hợp lệ: {bad_snippet}\n"
+        f"{user_text}\n\n"
+        f"[SỬA ĐỊNH DẠNG JSON] Phản hồi trước không đúng định dạng JSON hành động hợp lệ: {bad_snippet}\n"
         f"Chỉ trả về DUY NHẤT 1 đối tượng JSON có khóa \"type\" thuộc [{allowed_str}] "
         f"cùng các trường cần thiết (ref/value/region/reason), không kèm giải thích ngoài JSON."
     )

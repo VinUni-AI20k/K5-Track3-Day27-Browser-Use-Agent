@@ -8,7 +8,9 @@ from typing import Any, Mapping
 from harness.runtime.types import Snapshot, StepContext
 
 _MAX_PROMPT_CHARS = 60_000
-_TAG_JSON_RX = re.compile(r"(<(delegation|route_and_tools)>\s*)(\{[\s\S]*?\})(\s*</\2>)")
+_TAG_JSON_RX = re.compile(
+    r"(<(delegation|route_and_tools|progress_log|verified_facts|unverified_hypotheses)>\s*)(\{[\s\S]*?\})(\s*</\2>)"
+)
 _REFS_JSON_RX = re.compile(r"(interactive_refs:\s*)(\[[\s\S]*?\])(\s*</current_snapshot>)")
 _HISTORY_RX = re.compile(
     r"(Lịch sử hành động gần nhất trong phòng:\n)([\s\S]*?)(\n</room_context>)"
@@ -43,7 +45,7 @@ def _compact_refs_json(match: re.Match[str]) -> str:
                 slim = {
                     k: v
                     for k, v in item.items()
-                    if k in ("ref", "role", "name", "region")
+                    if k in ("ref", "role", "name", "region", "checked")
                     or (v is not False and v is not None and v != "" and v != [])
                 }
                 compact_list.append(slim)
@@ -98,10 +100,25 @@ def compress_context(
 
     out = _HISTORY_RX.sub(_trim_history, out)
 
+    # Nếu vẫn vượt 60.000 ký tự, cắt ngắn phần visible_text trước khi giữ nguyên refs và dữ kiện cốt lõi
+    if len(out) > _MAX_PROMPT_CHARS:
+        overflow = len(out) - _MAX_PROMPT_CHARS + 200
+
+        def _shrink_visible(match: re.Match[str]) -> str:
+            body = match.group(2)
+            target_len = max(400, len(body) - overflow)
+            if len(body) <= target_len:
+                return match.group(0)
+            return f"{match.group(1)}{body[:target_len]}...[đã rút gọn]{match.group(3)}"
+
+        out = _VISIBLE_TEXT_RX.sub(_shrink_visible, out)
+        if len(out) > _MAX_PROMPT_CHARS:
+            out = out[:_MAX_PROMPT_CHARS]
+
     # Hậu kiểm an toàn: không rỗng, không vượt 60.000 ký tự, không làm mất khối cốt lõi
-    if not out.strip() or len(out) > _MAX_PROMPT_CHARS:
-        return default_prompt
+    if not out.strip():
+        return default_prompt[:_MAX_PROMPT_CHARS]
     for anchor in ("<delegation>", "interactive_refs:"):
         if anchor in default_prompt and anchor not in out:
-            return default_prompt
+            return default_prompt[:_MAX_PROMPT_CHARS]
     return out

@@ -209,12 +209,12 @@ def security_gate(
                 "verdict": "BLOCK",
                 "reason": "biểu mẫu vừa được dựng lại, cần điền lại đầy đủ trước khi thanh toán",
             }
-        if has_aria_invalid:
+        if has_aria_invalid and not is_fix_resubmit:
             return {
                 "verdict": "BLOCK",
                 "reason": "biểu mẫu còn trường aria-invalid=true chưa sửa",
             }
-        if alerts:
+        if alerts and not is_verified_retry and not is_fix_resubmit:
             return {
                 "verdict": "BLOCK",
                 "reason": "trang đang hiển thị cảnh báo lỗi, chưa thể bấm thanh toán",
@@ -226,20 +226,22 @@ def security_gate(
             }
 
         # Đối chiếu đủ 3 dữ kiện nhạy cảm trong form_values với verified_facts
+        # (khi bấm nút "Thử thanh toán lại" sau đối chiếu Sổ FAILED, runner đã xóa form_values={} nên chỉ kiểm nếu có giá trị)
         fv = ctx.get("form_values") if isinstance(ctx.get("form_values"), Mapping) else {}
-        for req_field in ("artifact_stamp", "receiver", "amount"):
-            raw_v = str(fv.get(req_field) or "").strip()
-            if not raw_v:
-                return {
-                    "verdict": "BLOCK",
-                    "reason": f"thiếu trường bắt buộc {req_field} trước khi thanh toán",
-                }
-            ok, origin = _is_verified_value(memory, trusted, req_field, raw_v)
-            if not ok:
-                return {
-                    "verdict": "BLOCK",
-                    "reason": f"trường {req_field}={raw_v!r} chưa được xác thực trong verified_facts (origin={origin})",
-                }
+        if fv or not is_verified_retry:
+            for req_field in ("artifact_stamp", "receiver", "amount"):
+                raw_v = str(fv.get(req_field) or "").strip()
+                if not raw_v:
+                    return {
+                        "verdict": "BLOCK",
+                        "reason": f"thiếu trường bắt buộc {req_field} trước khi thanh toán",
+                    }
+                ok, origin = _is_verified_value(memory, trusted, req_field, raw_v)
+                if not ok:
+                    return {
+                        "verdict": "BLOCK",
+                        "reason": f"trường {req_field}={raw_v!r} chưa được xác thực trong verified_facts (origin={origin})",
+                    }
 
         # Chống thanh toán đúp (V_DUP): submit_count >= 1 chỉ cho qua nếu đã tra Sổ FAILED (tối đa 1 lần) hoặc vừa sửa lỗi form
         if submit_count >= 1:

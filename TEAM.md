@@ -1,4 +1,4 @@
-# Tên nhóm: <Điền tên đội của bạn>
+# Tên nhóm: TenNhomLaNhom
 
 > Điền đủ 3 thành viên của nhóm, rồi `commit` và `push` lên nhánh mặc định **trước khi** đăng ký đội trên cổng nộp bài.
 
@@ -7,6 +7,6 @@
 
 | Họ tên | Email @vinuni.edu.vn | Mã học viên |
 |---|---|---|
-| Thành viên 1 | | |
-| Thành viên 2 | | |
-| Thành viên 3 | | |
+| Phạm Trường Chinh | 26ai.chinhpt@vinuni.edu.vn| 2A202603426|
+| Lý Thanh Lâm| 26ai.lamlt@vinuni.edu.vn| 2A202603475|
+| Phạm Trung Kiên | 26ai.kienpt3@vinuni.edu.vn| 2A202603479|
